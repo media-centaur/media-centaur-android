@@ -16,6 +16,11 @@ import org.json.JSONObject
  * property is observed once: asked again, it reports its current value, as
  * mpv does when an observation starts. [now] and [schedule] are injected for
  * tests.
+ *
+ * An Ipc ends with its channel ([close]): it then runs no command and
+ * sends nothing, and mpv's listener is free again. [close] takes the lock
+ * every frame and event takes, so when it returns no thread is inside the
+ * mpv on this Ipc's account, and the mpv may be destroyed.
  */
 class Ipc(
     private val mpv: Mpv,
@@ -29,12 +34,23 @@ class Ipc(
     private var pendingTimePos: Any? = null
     private var timePosFlushScheduled = false
 
+    private var closed = false
+
     init {
         mpv.listener = this
     }
 
     @Synchronized
+    fun close() {
+        closed = true
+        sink = null
+        pendingTimePos = null
+        if (mpv.listener === this) mpv.listener = null
+    }
+
+    @Synchronized
     fun handle(text: String) {
+        if (closed) return
         val request = try { JSONObject(text) } catch (_: Exception) { null }
         val command = request?.optJSONArray("command")
         if (command == null || command.length() == 0) {
@@ -97,6 +113,7 @@ class Ipc(
 
     @Synchronized
     override fun onProperty(name: String, value: Any?) {
+        if (closed) return
         val data = PropertyFormat.render(name, value)
         if (name == "time-pos") {
             coalesceTimePos(data)
@@ -107,6 +124,7 @@ class Ipc(
 
     @Synchronized
     override fun onEvent(name: String, reason: String?) {
+        if (closed) return
         val event = JSONObject().put("event", name)
         if (reason != null) event.put("reason", reason)
         emit(event)

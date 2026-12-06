@@ -1,7 +1,5 @@
 package app.mediacentaur.tv.bridge
 
-import android.os.Handler
-import android.os.Looper
 import android.webkit.CookieManager
 import app.mediacentaur.tv.Log
 import app.mediacentaur.tv.player.Mpv
@@ -14,6 +12,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,50 +23,74 @@ import java.util.concurrent.TimeUnit
  * by OkHttp. The upgrade carries the device's declaration of itself
  * (`DeviceDeclaration`). Every frame is logged at debug level: `>>` host to mpv,
  * `<<` mpv to host.
+ *
+ * A channel runs once: from [start] until [stop], or until the host
+ * replaces it ([ended]). [ChannelState] decides which socket is the
+ * channel's and what each end means; this class only talks to OkHttp. An
+ * ended channel has closed its [Ipc] and stopped its timer, which carries
+ * the retries and the [Ipc]'s delayed sends.
  */
 class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, String>) : WebSocketListener() {
     private val url = hostUrl.replaceFirst("http", "ws").trimEnd('/') + "/players/channel"
     private val timer = Executors.newSingleThreadScheduledExecutor()
-    private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder()
-        .cookieJar(WebViewCookieJar())
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
-    private val ipc = Ipc(mpv, schedule = { delay, action -> timer.schedule(action, delay, TimeUnit.MILLISECONDS) })
+    private val ipc = Ipc(mpv, schedule = ::later)
+    private val state = ChannelState<WebSocket>()
 
-    @Volatile private var socket: WebSocket? = null
-    @Volatile private var stopped = false
-    private val backoff = Backoff()
+    /** True once the channel was stopped or the host replaced it; its owner opens another. */
+    val ended: Boolean get() = state.ended
 
-    fun start() {
-        stopped = false
-        connect()
-    }
+    fun start() = connect()
 
     fun stop() {
-        stopped = true
-        socket?.close(1000, "app closing")
-        socket = null
-        ipc.sink = null
+        state.stop()?.let { held ->
+            if (held.opened) held.socket.close(NORMAL, "app closing") else held.socket.cancel()
+        }
+        release()
+    }
+
+    // The Ipc first: it waits out a frame in flight, and nothing it holds
+    // schedules on the timer afterwards.
+    private fun release() {
+        ipc.close()
         timer.shutdownNow()
     }
 
     private fun connect() {
-        if (stopped) return
-        Log.i("channel: connecting $url")
-        val request = Request.Builder().url(url).apply { declaration.forEach { (name, value) -> header(name, value) } }.build()
-        socket = client.newWebSocket(request, this)
+        state.connect {
+            Log.i("channel: connecting $url")
+            val request = Request.Builder().url(url).apply { declaration.forEach { (name, value) -> header(name, value) } }.build()
+            client.newWebSocket(request, this)
+        }
     }
 
-    private fun retry() {
-        if (stopped) return
-        val delay = backoff.next()
-        Log.i("channel: retrying in ${delay}ms")
-        main.postDelayed({ connect() }, delay)
+    // A stop between a decision to wait and the wait itself finds the timer shut down.
+    private fun later(delayMs: Long, action: () -> Unit) {
+        try {
+            timer.schedule(action, delayMs, TimeUnit.MILLISECONDS)
+        } catch (_: RejectedExecutionException) {
+        }
+    }
+
+    private fun ended(webSocket: WebSocket, replaced: Boolean) {
+        when (val closed = state.closed(webSocket, replaced)) {
+            ChannelState.Closed.Stale -> Unit
+            is ChannelState.Closed.Retry -> {
+                ipc.sink = null
+                Log.i("channel: retrying in ${closed.delayMs}ms")
+                later(closed.delayMs) { connect() }
+            }
+            ChannelState.Closed.Final -> {
+                Log.w("channel: the host replaced this channel with a newer one; it stays down")
+                release()
+            }
+        }
     }
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
-        backoff.reset()
+        if (!state.opened(webSocket)) {
+            webSocket.close(NORMAL, "stale")
+            return
+        }
         Log.i("channel: up")
         ipc.sink = { text ->
             Log.d("<< ${text.take(200)}")
@@ -86,14 +109,27 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
 
     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
         Log.i("channel: closed ($code $reason)")
-        ipc.sink = null
-        retry()
+        ended(webSocket, replaced = reason == REPLACED)
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
         Log.w("channel: failed (${response?.code ?: "no response"}) — ${t.message}")
-        ipc.sink = null
-        retry()
+        ended(webSocket, replaced = false)
+    }
+
+    private companion object {
+        const val NORMAL = 1000
+
+        /** The close reason of the host's eviction (`Transport.Remote.Channel`, `{1000, "replaced"}`). */
+        const val REPLACED = "replaced"
+
+        /** One client for the process: its threads and connection pool are shared by every channel. */
+        val client: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .cookieJar(WebViewCookieJar())
+                .readTimeout(0, TimeUnit.MILLISECONDS)
+                .build()
+        }
     }
 }
 

@@ -194,4 +194,42 @@ class IpcTest {
         rig.send("""{"command":[]}""")
         assertEquals("invalid parameter", rig.last().getString("error"))
     }
+
+    @Test
+    fun `a closed ipc runs no command and sends nothing`() {
+        val rig = Rig()
+        rig.ipc.close()
+        rig.send("""{"command":["loadfile","http://host/media/one"],"request_id":4}""")
+        rig.mpv.listener?.onEvent("start-file", null)
+
+        assertTrue(rig.mpv.commands.isEmpty())
+        assertTrue(rig.out.isEmpty())
+    }
+
+    @Test
+    fun `a closed ipc gives mpv's listener back, unless a later ipc took it`() {
+        val rig = Rig()
+        rig.ipc.close()
+        assertNull(rig.mpv.listener)
+
+        val first = Ipc(rig.mpv, schedule = { _, _ -> })
+        val second = Ipc(rig.mpv, schedule = { _, _ -> })
+        first.close()
+        assertEquals(second, rig.mpv.listener)
+    }
+
+    @Test
+    fun `a position waiting to be sent is dropped when the ipc closes`() {
+        val rig = Rig()
+        rig.send("""{"command":["observe_property",1,"time-pos"]}""")
+        rig.clock = 5_000
+        rig.mpv.listener?.onProperty("time-pos", 1.0)
+        rig.clock = 5_100
+        rig.mpv.listener?.onProperty("time-pos", 1.1)
+        val sent = rig.out.size
+        rig.ipc.close()
+        rig.scheduled.forEach { (_, action) -> action() }
+
+        assertEquals(sent, rig.out.size)
+    }
 }

@@ -55,6 +55,13 @@ class Player(
 
     @Volatile private var surfaceAttached = false
 
+    /** Set by [destroy]: libmpv throws on every call from then on, so work posted before it does nothing. */
+    @Volatile private var destroyed = false
+
+    private val onParentLayout = View.OnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+        if (r - l != oldR - oldL || b - t != oldB - oldT) fitSurface()
+    }
+
     /** The video track mpv last played (`current-tracks/video/id`), to select again on the GPU path. */
     @Volatile private var videoId: Long? = null
 
@@ -68,9 +75,7 @@ class Player(
         lib.observeProperty(FILL_WIDTH, Mpv.Format.FLAG)
         lib.observeProperty(VIDEO_ID, Mpv.Format.INT64)
         surfaceView.holder.addCallback(this)
-        (surfaceView.parent as View).addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (r - l != oldR - oldL || b - t != oldB - oldT) fitSurface()
-        }
+        (surfaceView.parent as View).addOnLayoutChangeListener(onParentLayout)
         Log.i("player: libmpv ${lib.getPropertyString("mpv-version")}")
     }
 
@@ -126,7 +131,15 @@ class Player(
         lib.command(arrayOf("stop"))
     }
 
+    // Main thread, after the channel has stopped: no frame from the host is
+    // inside libmpv any more (`Ipc.close`). The surface's callbacks go first,
+    // so the window's teardown reaches no destroyed mpv; removing the
+    // observer waits for an event libmpv's thread is delivering.
     fun destroy() {
+        destroyed = true
+        surfaceView.holder.removeCallback(this)
+        (surfaceView.parent as? View)?.removeOnLayoutChangeListener(onParentLayout)
+        if (surfaceAttached) detachSurface()
         lib.removeObserver(this)
         lib.removeLogObserver(this)
         lib.destroy()
@@ -168,7 +181,9 @@ class Player(
         }
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
+    override fun surfaceDestroyed(holder: SurfaceHolder) = detachSurface()
+
+    private fun detachSurface() {
         surfaceAttached = false
         lib.setPropertyString("vo", "null")
         lib.setOptionString("force-window", "no")
@@ -247,7 +262,7 @@ class Player(
     // again — off, then on, since `vid` still names it — which initialises
     // it on the new path at the same spot.
     private fun moveTo(next: OutputPath) {
-        if (path == next) return
+        if (destroyed || path == next) return
         path = next
         Log.i("player: ${next.name.lowercase()} output path (vo=${next.vo}, hwdec=${next.hwdec})")
         lib.setPropertyString("hwdec", next.hwdec)

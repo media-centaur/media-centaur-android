@@ -36,7 +36,7 @@ import app.mediacentaur.tv.player.Player
  * launch (an icon tap after `am start`) to this instance's `onNewIntent`;
  * two instances would hold two channels under one player id, each evicting
  * the other on the host every second. `configChanges` keeps a dark-mode
- * switch, a window resize, a rotation (Android 16 ignores the fixed
+ * switch, a font size or language change, a window resize, a rotation (Android 16 ignores the fixed
  * orientation on large screens) or a keyboard from recreating it, which
  * would destroy mpv mid-film; the WebView and the surface resize themselves.
  */
@@ -108,11 +108,13 @@ class MainActivity : Activity() {
     }
 
     // A channel belongs to a living activity: one opened after onDestroy
-    // would never be stopped.
+    // would never be stopped. One the host replaced has ended and does not
+    // reconnect by itself; a paired page loading here is this activity's
+    // reason to hold the player again.
     private fun onPaired() {
         if (isDestroyed) return
         val url = hostAddress.url ?: return
-        if (channel == null) channel = Channel(url, player, DeviceDeclaration.of(this)).also { it.start() }
+        if (channel?.ended != false) channel = Channel(url, player, DeviceDeclaration.of(this)).also { it.start() }
     }
 
     // A phone's status and navigation bars take the screen from the picture
