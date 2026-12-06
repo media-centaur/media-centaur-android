@@ -7,7 +7,8 @@ class LogOutboxTest {
     private var clock = 1_000L
     private val outbox = LogOutbox(capacity = 3, now = { clock })
     private val sent = mutableListOf<LogOutbox.Line>()
-    private val send: (LogOutbox.Line) -> Unit = { sent += it }
+    private var open = true
+    private val send: (LogOutbox.Line) -> Boolean = { line -> open.also { if (it) sent += line } }
 
     @Test
     fun `lines written with no channel wait, and go oldest first when one attaches`() {
@@ -54,12 +55,38 @@ class LogOutboxTest {
     @Test
     fun `a channel that has gone does not take the outbox from its successor`() {
         val later = mutableListOf<LogOutbox.Line>()
-        val laterSend: (LogOutbox.Line) -> Unit = { later += it }
+        val laterSend: (LogOutbox.Line) -> Boolean = { later.add(it) }
         outbox.attach(send)
         outbox.attach(laterSend)
         outbox.detach(send)
         outbox.add("info", "line")
 
         assertEquals(listOf("line"), later.map { it.text })
+    }
+
+    @Test
+    fun `a line the channel refuses waits for the next channel - the socket had closed`() {
+        outbox.attach(send)
+        open = false
+        outbox.add("info", "channel: closed")
+        outbox.add("warn", "channel: failed")
+        assertEquals(emptyList<LogOutbox.Line>(), sent)
+
+        open = true
+        outbox.attach(send)
+        assertEquals(listOf("channel: closed", "channel: failed"), sent.map { it.text })
+    }
+
+    @Test
+    fun `a channel that refuses a waiting line takes none after it`() {
+        outbox.add("info", "one")
+        open = false
+        outbox.attach(send)
+        open = true
+        outbox.add("info", "two")
+        assertEquals(emptyList<LogOutbox.Line>(), sent)
+
+        outbox.attach(send)
+        assertEquals(listOf("one", "two"), sent.map { it.text })
     }
 }

@@ -16,7 +16,7 @@
 
     <LinearLayout
         android:id="@+id/address_screen"
-        android:layout_width="480dp"
+        android:layout_width="@dimen/panel_width"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:orientation="vertical"
@@ -56,7 +56,7 @@
 
     <LinearLayout
         android:id="@+id/unreachable_screen"
-        android:layout_width="480dp"
+        android:layout_width="@dimen/panel_width"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:orientation="vertical"

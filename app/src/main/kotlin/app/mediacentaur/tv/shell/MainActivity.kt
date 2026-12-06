@@ -61,6 +61,13 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val reloadDelays = Backoff()
     private val reload = Runnable { hostAddress.url?.let(shell::load) }
+
+    // A host that is not there does not refuse: the load waits half a minute
+    // for an answer before it fails. The screen for it comes up after a few
+    // seconds of that wait instead, while the load carries on.
+    private val slowLoad = Runnable {
+        if (webView.visibility == View.VISIBLE) showUnreachable(getString(R.string.unreachable_no_answer_yet))
+    }
     private lateinit var formFactor: DeviceDeclaration.FormFactor
     private var channel: Channel? = null
 
@@ -117,6 +124,7 @@ class MainActivity : Activity() {
         channel = null
         reloadDelays.reset()
         shell.load(url)
+        main.postDelayed(slowLoad, SLOW_LOAD_MS)
     }
 
     // One of the three is on screen: the host-address screen, the host's
@@ -138,6 +146,7 @@ class MainActivity : Activity() {
     }
 
     private fun onReached() {
+        main.removeCallbacks(slowLoad)
         reloadDelays.reset()
         if (unreachableScreen.visibility == View.VISIBLE) show(webView)
     }
@@ -148,12 +157,17 @@ class MainActivity : Activity() {
     // the address — a mistyped address had no way back but clearing the
     // app's data.
     private fun onUnreachable(reason: String) {
+        main.removeCallbacks(slowLoad)
+        showUnreachable(reason)
+        main.postDelayed(reload, reloadDelays.next())
+    }
+
+    private fun showUnreachable(reason: String) {
         val wasShown = unreachableScreen.visibility == View.VISIBLE
         show(unreachableScreen)
         unreachableDetail.text = getString(R.string.unreachable_detail, hostAddress.url)
         unreachableReason.text = reason
         if (!wasShown) findViewById<Button>(R.id.unreachable_retry).requestFocus()
-        main.postDelayed(reload, reloadDelays.next())
     }
 
     private fun reloadNow() {
@@ -196,6 +210,7 @@ class MainActivity : Activity() {
     // paused file from mpv when it has stopped waiting.
     override fun onStop() {
         main.removeCallbacks(reload)
+        main.removeCallbacks(slowLoad)
         player.pause()
         channel?.stop()
         super.onStop()
@@ -265,6 +280,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacks(reload)
+        main.removeCallbacks(slowLoad)
         channel?.stop()
         shell.destroy()
         player.destroy()
@@ -273,5 +289,6 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_HOST = "host"
+        const val SLOW_LOAD_MS = 5_000L
     }
 }

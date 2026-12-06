@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's own screens (host address, unreachable host): as wide as a
+         narrow screen allows (match_parent), a fixed column on a wide one. -->
+    <item name="panel_width" type="dimen" format="integer">-1</item>
+</resources>

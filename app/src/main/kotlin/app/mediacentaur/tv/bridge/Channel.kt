@@ -42,7 +42,7 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
     private val state = ChannelState<WebSocket>()
 
     /** This channel's hold on the app's log lines while its socket is open. */
-    @Volatile private var logLines: ((LogOutbox.Line) -> Unit)? = null
+    @Volatile private var logLines: ((LogOutbox.Line) -> Boolean)? = null
 
     /** True once the channel was stopped or the host replaced it; its owner opens another. */
     val ended: Boolean get() = state.ended
@@ -106,7 +106,7 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
             Log.d("<< ${text.take(200)}")
             webSocket.send(text)
         }
-        val send: (LogOutbox.Line) -> Unit = { line -> webSocket.send(logMessage(line)) }
+        val send: (LogOutbox.Line) -> Boolean = { line -> webSocket.send(logMessage(line)) }
         logLines = send
         Log.outbox.attach(send)
     }
