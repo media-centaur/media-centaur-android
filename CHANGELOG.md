@@ -4,6 +4,12 @@ User-facing release notes for the Media Centaur TV app. Each `## v<version>`
 section is the text of that release's GitHub Release page; the release
 workflow refuses a tag without one. Internal changes stay in the git history.
 
+## v0.4.2 — 2026-12-06
+
+### Fixed
+
+- **Playback controls no longer stop working after the app was opened without a connection.** If you opened the app while your Media Centaur install could not be reached (the phone's Wi-Fi off, say), left it, and opened it again, the app held two connections to the install that kept cutting each other off. Skip Intro, seeking and Back then did nothing about half the time, a film could take several presses to start or stop, and subtitles stopped updating. The app now holds one connection.
+
 ## v0.4.1 — 2026-11-08
 
 ### Fixed
