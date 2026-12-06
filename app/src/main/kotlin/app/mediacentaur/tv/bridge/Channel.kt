@@ -2,6 +2,7 @@ package app.mediacentaur.tv.bridge
 
 import android.webkit.CookieManager
 import app.mediacentaur.tv.Log
+import app.mediacentaur.tv.LogOutbox
 import app.mediacentaur.tv.player.Mpv
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -11,6 +12,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -29,12 +31,18 @@ import java.util.concurrent.TimeUnit
  * channel's and what each end means; this class only talks to OkHttp. An
  * ended channel has closed its [Ipc] and stopped its timer, which carries
  * the retries and the [Ipc]'s delayed sends.
+ *
+ * While its socket is open the channel also carries the app's own log
+ * lines to the host ([LogOutbox]), as `log-message` events.
  */
 class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, String>) : WebSocketListener() {
     private val url = hostUrl.replaceFirst("http", "ws").trimEnd('/') + "/players/channel"
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val ipc = Ipc(mpv, schedule = ::later)
     private val state = ChannelState<WebSocket>()
+
+    /** This channel's hold on the app's log lines while its socket is open. */
+    @Volatile private var logLines: ((LogOutbox.Line) -> Unit)? = null
 
     /** True once the channel was stopped or the host replaced it; its owner opens another. */
     val ended: Boolean get() = state.ended
@@ -51,6 +59,7 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
     // The Ipc first: it waits out a frame in flight, and nothing it holds
     // schedules on the timer afterwards.
     private fun release() {
+        releaseLogLines()
         ipc.close()
         timer.shutdownNow()
     }
@@ -76,6 +85,7 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
             ChannelState.Closed.Stale -> Unit
             is ChannelState.Closed.Retry -> {
                 ipc.sink = null
+                releaseLogLines()
                 Log.i("channel: retrying in ${closed.delayMs}ms")
                 later(closed.delayMs) { connect() }
             }
@@ -96,6 +106,26 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
             Log.d("<< ${text.take(200)}")
             webSocket.send(text)
         }
+        val send: (LogOutbox.Line) -> Unit = { line -> webSocket.send(logMessage(line)) }
+        logLines = send
+        Log.outbox.attach(send)
+    }
+
+    // mpv's own `log-message` event, with the app as its prefix and the
+    // device's clock on the line; the host's channel reads it as the
+    // app's log rather than the session's event.
+    private fun logMessage(line: LogOutbox.Line): String =
+        JSONObject()
+            .put("event", "log-message")
+            .put("prefix", LOG_PREFIX)
+            .put("level", line.level)
+            .put("text", line.text)
+            .put("time", line.at)
+            .toString()
+
+    private fun releaseLogLines() {
+        logLines?.let(Log.outbox::detach)
+        logLines = null
     }
 
     override fun onMessage(webSocket: WebSocket, text: String) {
@@ -122,6 +152,9 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
 
         /** The close reason of the host's eviction (`Transport.Remote.Channel`, `{1000, "replaced"}`). */
         const val REPLACED = "replaced"
+
+        /** The `log-message` prefix the host reads as the app's own log (`Transport.Remote.Channel`). */
+        const val LOG_PREFIX = "app"
 
         /** One client for the process: its threads and connection pool are shared by every channel. */
         val client: OkHttpClient by lazy {
