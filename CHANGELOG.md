@@ -4,6 +4,21 @@ User-facing release notes for the Media Centaur TV app. Each `## v<version>`
 section is the text of that release's GitHub Release page; the release
 workflow refuses a tag without one. Internal changes stay in the git history.
 
+## v0.4.3 — 2026-12-06
+
+### New
+
+- **A screen of its own when the install can't be reached.** If the computer running Media Centaur doesn't answer, the app now says so, with the address it tried, instead of the browser's error page or a black screen. It keeps trying by itself and opens as soon as the install answers. **Try again** retries at once, and **Change address** lets you correct a mistyped address, which until now meant clearing the app's data.
+- **A film pauses when you leave the app.** Pressing Home, switching to another app or turning the screen off pauses what is playing, and the install shows the device as disconnected straight away. Come back and it is where you left it, paused.
+- **The app's log reaches the install.** The app's own log lines (page loads, connections, failures) now appear in the install's log under the player, so a problem on the device can be read on the computer. Needs the Media Centaur release after 2.20.5.
+
+### Fixed
+
+- **Two connections can no longer cut each other off.** When the install replaces the app's connection with a newer one, the app no longer reconnects by itself, which is what let two connections evict each other every second. It connects again when you next open a page or return to the app.
+- **Leaving the app while it was still connecting no longer disturbs the next launch's connection.**
+- **Changing the device's font size or language during a film no longer restarts the app.**
+- **The address screen fits a phone's width.**
+
 ## v0.4.2 — 2026-12-06
 
 ### Fixed
