@@ -31,6 +31,9 @@ import app.mediacentaur.tv.player.Player
  * takes the address without typing (`mc-tv launch --host`); a release build
  * ignores it, since the activity is exported and any app could send one.
  *
+ * The channel is open only while the activity is in front (`onStop`,
+ * `onStart`).
+ *
  * The activity owns the device's one channel and one mpv, so it is one
  * instance for as long as the app is in use. `singleTask` hands a second
  * launch (an icon tap after `am start`) to this instance's `onNewIntent`;
@@ -113,8 +116,30 @@ class MainActivity : Activity() {
     // reason to hold the player again.
     private fun onPaired() {
         if (isDestroyed) return
+        if (channel?.ended != false) openChannel()
+    }
+
+    private fun openChannel() {
         val url = hostAddress.url ?: return
-        if (channel?.ended != false) channel = Channel(url, player, DeviceDeclaration.of(this)).also { it.start() }
+        channel = Channel(url, player, DeviceDeclaration.of(this)).also { it.start() }
+    }
+
+    // The device is a player only while the app is in front. Out of sight
+    // (Home, another app, the screen off) a viewing would play on with no
+    // picture until Android froze the process, and the host would go on
+    // offering a player that cannot answer: so the viewing pauses and the
+    // channel closes, and the host knows at once. Coming back opens a
+    // channel again; the host's session reattaches to it, or recovers the
+    // paused file from mpv when it has stopped waiting.
+    override fun onStop() {
+        player.pause()
+        channel?.stop()
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (channel?.ended == true) openChannel()
     }
 
     // A phone's status and navigation bars take the screen from the picture

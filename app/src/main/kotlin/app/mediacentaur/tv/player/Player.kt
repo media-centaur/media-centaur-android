@@ -131,6 +131,11 @@ class Player(
         lib.command(arrayOf("stop"))
     }
 
+    /** Pauses the viewing, if there is one: the app has left the front. */
+    fun pause() {
+        if (viewing) lib.setPropertyBoolean("pause", true)
+    }
+
     // Main thread, after the channel has stopped: no frame from the host is
     // inside libmpv any more (`Ipc.close`). The surface's callbacks go first,
     // so the window's teardown reaches no destroyed mpv; removing the
