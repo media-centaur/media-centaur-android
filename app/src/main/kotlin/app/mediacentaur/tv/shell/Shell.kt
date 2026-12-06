@@ -16,9 +16,10 @@ import app.mediacentaur.tv.Log
 /**
  * The WebView showing the host's UI. An unpaired device is sent by the host
  * to its pairing page; a loaded page that is not the pairing page means the
- * device's session holds a player ([PageLoad]), and [onPaired] fires on
- * each such load so the channel can open. A load that failed is no page
- * and opens nothing. Two keys the WebView swallows reach the page as
+ * device's session holds a player, and a load that failed is no page:
+ * [onPage] says which of these each finished load was ([PageLoad]), so the
+ * activity can open the channel or draw its own screen for a host it
+ * cannot reach. Two keys the WebView swallows reach the page as
  * synthetic keydowns the host's input system knows: Back as Escape (its
  * BACK action) and Menu as ContextMenu (the track menu during a viewing).
  *
@@ -37,11 +38,14 @@ import app.mediacentaur.tv.Log
  */
 class Shell(
     private val webView: WebView,
-    private val onPaired: () -> Unit,
+    private val onPage: (PageLoad) -> Unit,
     private val onLeave: () -> Unit,
 ) {
-    /** Whether the main frame's current load failed; set between its start and its finish. */
-    private var failed = false
+    /** Why the main frame's current load failed, if it did; set between its start and its finish. */
+    private var failure: String? = null
+
+    /** The host whose pages mean a paired player; the address of the last [load]. */
+    private var host = ""
 
     init {
         webView.addJavascriptInterface(ShellInterface(), INTERFACE)
@@ -62,18 +66,18 @@ class Shell(
         }
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                failed = false
+                failure = null
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 Log.i("page: $url")
                 CookieManager.getInstance().flush()
-                if (PageLoad.paired(url, failed)) onPaired()
+                onPage(PageLoad.of(url, failure, host))
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
-                failed = true
+                failure = error.description.toString()
                 Log.w("page failed: ${request.url} — ${error.description}")
             }
 
@@ -88,6 +92,7 @@ class Shell(
 
     fun load(url: String) {
         Log.i("loading $url")
+        host = url
         webView.loadUrl(url)
     }
 

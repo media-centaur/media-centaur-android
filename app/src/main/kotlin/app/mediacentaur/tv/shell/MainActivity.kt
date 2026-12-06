@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
@@ -13,16 +15,19 @@ import android.view.WindowInsetsController
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import app.mediacentaur.tv.BuildConfig
 import app.mediacentaur.tv.Log
 import app.mediacentaur.tv.R
+import app.mediacentaur.tv.bridge.Backoff
 import app.mediacentaur.tv.bridge.Channel
 import app.mediacentaur.tv.bridge.DeviceDeclaration
 import app.mediacentaur.tv.player.Player
 
 /**
  * The app's one activity: the host-address screen until an address is
- * known, then the WebView shell over an always-attached player surface.
+ * known, then the WebView shell over an always-attached player surface,
+ * and its own screen in the page's place while the host does not answer.
  * The page stays up during a viewing — it is the TV's OSD — and every
  * remote key goes to it; Back goes to the page as its BACK action, which
  * closes an open menu or stops the viewing through the host. Nothing is
@@ -50,6 +55,12 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var addressScreen: View
     private lateinit var addressField: EditText
+    private lateinit var unreachableScreen: View
+    private lateinit var unreachableDetail: TextView
+    private lateinit var unreachableReason: TextView
+    private val main = Handler(Looper.getMainLooper())
+    private val reloadDelays = Backoff()
+    private val reload = Runnable { hostAddress.url?.let(shell::load) }
     private lateinit var formFactor: DeviceDeclaration.FormFactor
     private var channel: Channel? = null
 
@@ -67,9 +78,14 @@ class MainActivity : Activity() {
         webView = findViewById(R.id.web_view)
         addressScreen = findViewById(R.id.address_screen)
         addressField = findViewById(R.id.address_field)
+        unreachableScreen = findViewById(R.id.unreachable_screen)
+        unreachableDetail = findViewById(R.id.unreachable_detail)
+        unreachableReason = findViewById(R.id.unreachable_reason)
+        findViewById<Button>(R.id.unreachable_retry).setOnClickListener { reloadNow() }
+        findViewById<Button>(R.id.unreachable_change).setOnClickListener { changeAddress() }
         hostAddress = HostAddress(this)
         player = Player(this, findViewById<SurfaceView>(R.id.player_surface), onViewingChanged = ::onViewingChanged)
-        shell = Shell(webView, onPaired = ::onPaired, onLeave = ::finish)
+        shell = Shell(webView, onPage = ::onPage, onLeave = ::finish)
         findViewById<Button>(R.id.address_button).setOnClickListener { submitAddress() }
         addressField.setOnEditorActionListener { _, _, _ -> submitAddress(); true }
         takeHostFrom(intent)
@@ -92,16 +108,64 @@ class MainActivity : Activity() {
     private fun start() {
         val url = hostAddress.url
         if (url == null) {
-            addressScreen.visibility = View.VISIBLE
-            webView.visibility = View.GONE
+            show(addressScreen)
             addressField.requestFocus()
             return
         }
-        addressScreen.visibility = View.GONE
-        webView.visibility = View.VISIBLE
+        show(webView)
         channel?.stop()
         channel = null
+        reloadDelays.reset()
         shell.load(url)
+    }
+
+    // One of the three is on screen: the host-address screen, the host's
+    // page, or the screen for a host that does not answer.
+    private fun show(screen: View) {
+        main.removeCallbacks(reload)
+        for (each in listOf(addressScreen, webView, unreachableScreen)) {
+            each.visibility = if (each === screen) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun onPage(page: PageLoad) {
+        if (isDestroyed) return
+        when (page) {
+            is PageLoad.Unreachable -> onUnreachable(page.reason)
+            PageLoad.Paired -> { onReached(); onPaired() }
+            PageLoad.Unpaired -> onReached()
+        }
+    }
+
+    private fun onReached() {
+        reloadDelays.reset()
+        if (unreachableScreen.visibility == View.VISIBLE) show(webView)
+    }
+
+    // The host did not answer: the browser's error page says so in its own
+    // words and offers nothing. The app's screen names the address, keeps
+    // trying by itself with the channel's delays, and offers the retry and
+    // the address — a mistyped address had no way back but clearing the
+    // app's data.
+    private fun onUnreachable(reason: String) {
+        val wasShown = unreachableScreen.visibility == View.VISIBLE
+        show(unreachableScreen)
+        unreachableDetail.text = getString(R.string.unreachable_detail, hostAddress.url)
+        unreachableReason.text = reason
+        if (!wasShown) findViewById<Button>(R.id.unreachable_retry).requestFocus()
+        main.postDelayed(reload, reloadDelays.next())
+    }
+
+    private fun reloadNow() {
+        main.removeCallbacks(reload)
+        reloadDelays.reset()
+        reload.run()
+    }
+
+    private fun changeAddress() {
+        addressField.setText(hostAddress.url)
+        show(addressScreen)
+        addressField.requestFocus()
     }
 
     private fun submitAddress() {
@@ -115,7 +179,6 @@ class MainActivity : Activity() {
     // reconnect by itself; a paired page loading here is this activity's
     // reason to hold the player again.
     private fun onPaired() {
-        if (isDestroyed) return
         if (channel?.ended != false) openChannel()
     }
 
@@ -132,6 +195,7 @@ class MainActivity : Activity() {
     // channel again; the host's session reattaches to it, or recovers the
     // paused file from mpv when it has stopped waiting.
     override fun onStop() {
+        main.removeCallbacks(reload)
         player.pause()
         channel?.stop()
         super.onStop()
@@ -139,6 +203,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (unreachableScreen.visibility == View.VISIBLE) reloadNow()
         if (channel?.ended == true) openChannel()
     }
 
@@ -199,6 +264,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(reload)
         channel?.stop()
         shell.destroy()
         player.destroy()
