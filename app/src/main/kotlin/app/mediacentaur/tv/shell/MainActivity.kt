@@ -107,7 +107,10 @@ class MainActivity : Activity() {
         start()
     }
 
+    // A channel belongs to a living activity: one opened after onDestroy
+    // would never be stopped.
     private fun onPaired() {
+        if (isDestroyed) return
         val url = hostAddress.url ?: return
         if (channel == null) channel = Channel(url, player, DeviceDeclaration.of(this)).also { it.start() }
     }
@@ -170,6 +173,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         channel?.stop()
+        shell.destroy()
         player.destroy()
         super.onDestroy()
     }

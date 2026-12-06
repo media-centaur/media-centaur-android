@@ -1,6 +1,7 @@
 package app.mediacentaur.tv.shell
 
-import android.net.Uri
+import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -14,9 +15,10 @@ import app.mediacentaur.tv.Log
 
 /**
  * The WebView showing the host's UI. An unpaired device is sent by the host
- * to its pairing page; a page that is not the pairing page means the
- * device's session holds a player, and [onPaired] fires once per load so
- * the channel can open. Two keys the WebView swallows reach the page as
+ * to its pairing page; a loaded page that is not the pairing page means the
+ * device's session holds a player ([PageLoad]), and [onPaired] fires on
+ * each such load so the channel can open. A load that failed is no page
+ * and opens nothing. Two keys the WebView swallows reach the page as
  * synthetic keydowns the host's input system knows: Back as Escape (its
  * BACK action) and Menu as ContextMenu (the track menu during a viewing).
  *
@@ -25,14 +27,24 @@ import app.mediacentaur.tv.Log
  * JavaScript interface) from its main menu, and a page without the input
  * system (the pairing page, an error) leaves on the first Back. Google
  * Play's TV review requires it (TV-DB).
+ *
+ * The WebView dies with its activity ([destroy]). Left alive it keeps
+ * loading, and reports the load to the activity that is gone: a launch
+ * while the host was unreachable, left with Back, opened a channel half a
+ * minute later that nothing would ever stop, and the next launch's channel
+ * and that one evicted each other on the host every second (the phone,
+ * 2026-12-04).
  */
 class Shell(
     private val webView: WebView,
     private val onPaired: () -> Unit,
     private val onLeave: () -> Unit,
 ) {
+    /** Whether the main frame's current load failed; set between its start and its finish. */
+    private var failed = false
+
     init {
-        webView.addJavascriptInterface(ShellInterface(), "MediaCentaurTV")
+        webView.addJavascriptInterface(ShellInterface(), INTERFACE)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         CookieManager.getInstance().setAcceptCookie(true)
         // Chromium learns transparency only from this call, never from the XML background;
@@ -49,14 +61,20 @@ class Shell(
             if (BuildConfig.DEBUG) cacheMode = WebSettings.LOAD_NO_CACHE
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                failed = false
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 Log.i("page: $url")
                 CookieManager.getInstance().flush()
-                if (Uri.parse(url).path != "/pair") onPaired()
+                if (PageLoad.paired(url, failed)) onPaired()
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) Log.w("page failed: ${request.url} — ${error.description}")
+                if (!request.isForMainFrame) return
+                failed = true
+                Log.w("page failed: ${request.url} — ${error.description}")
             }
 
             // A dead renderer must not take the app (and a viewing) down: reload the page instead.
@@ -71,6 +89,15 @@ class Shell(
     fun load(url: String) {
         Log.i("loading $url")
         webView.loadUrl(url)
+    }
+
+    /** Ends the WebView with its activity: the load stops and nothing it would have reported arrives. */
+    fun destroy() {
+        webView.stopLoading()
+        webView.webViewClient = WebViewClient()
+        webView.removeJavascriptInterface(INTERFACE)
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.destroy()
     }
 
     fun back() {
@@ -99,5 +126,9 @@ class Shell(
         fun leave() {
             webView.post { onLeave() }
         }
+    }
+
+    private companion object {
+        const val INTERFACE = "MediaCentaurTV"
     }
 }
