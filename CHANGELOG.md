@@ -4,6 +4,12 @@ User-facing release notes for the Media Centaur TV app. Each `## v<version>`
 section is the text of that release's GitHub Release page; the release
 workflow refuses a tag without one. Internal changes stay in the git history.
 
+## v0.4.4 — 2026-12-07
+
+### Fixed
+
+- **You can see which button the remote is on.** On the app's own screens (the one for an install that can't be reached, and the one that asks for its address) the focused button had no visible highlight on a TV. It now turns white.
+
 ## v0.4.3 — 2026-12-06
 
 ### New
