@@ -159,6 +159,15 @@ class IpcTest {
     }
 
     @Test
+    fun `a subtitle line that reads as a number or as yes or no stays text`() {
+        val rig = Rig()
+        for (line in listOf("1984", "no", "yes")) {
+            rig.mpv.listener!!.onProperty("sub-text", line)
+            assertEquals(line, rig.last().get("data"))
+        }
+    }
+
+    @Test
     fun `a property with no data carries none`() {
         val rig = Rig()
         rig.mpv.listener!!.onProperty("path", null)

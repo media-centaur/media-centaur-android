@@ -16,6 +16,8 @@ object PropertyFormat {
     private val flags = setOf("pause", "eof-reached", "idle-active", "core-idle", "seeking", "paused-for-cache", "mute", "user-data/fill-width")
     private val jsonText = setOf("track-list", "chapter-list", "playlist", "metadata", "video-params", "audio-params")
     private val keyValueLists = setOf("script-opts")
+    // Track selections read as strings: "no", "auto" or the track's number.
+    private val trackIds = setOf("aid", "sid", "vid")
 
     fun of(name: String): Int = when (name) {
         in doubles -> Mpv.Format.DOUBLE
@@ -38,7 +40,8 @@ object PropertyFormat {
         is String -> when (name) {
             in jsonText -> parseJson(value)
             in keyValueLists -> keyValueMap(value)
-            else -> scalar(value)
+            in trackIds -> trackId(value)
+            else -> value
         }
         else -> value
     }
@@ -49,7 +52,7 @@ object PropertyFormat {
             when {
                 trimmed.startsWith("[") -> JSONArray(trimmed)
                 trimmed.startsWith("{") -> JSONObject(trimmed)
-                else -> scalar(trimmed)
+                else -> trimmed
             }
         } catch (_: Exception) {
             trimmed
@@ -66,9 +69,11 @@ object PropertyFormat {
         return map
     }
 
-    // mpv's string renderings of scalars (`aid`, `sid` are "no" or a number).
-    private fun scalar(value: String): Any = when (value) {
-        "yes" -> true
+    // As mpv's own IPC renders a track selection: false for "no", the
+    // number for a track, the word otherwise ("auto"). Any other string
+    // property is text whatever it reads as: a subtitle line of "1984" or
+    // "no" stays that line.
+    private fun trackId(value: String): Any = when (value) {
         "no" -> false
         else -> value.toLongOrNull() ?: value
     }
