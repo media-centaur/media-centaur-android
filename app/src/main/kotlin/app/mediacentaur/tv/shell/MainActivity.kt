@@ -143,7 +143,7 @@ class MainActivity : Activity() {
         when (page) {
             is PageLoad.Unreachable -> onUnreachable(page.reason)
             PageLoad.Paired -> { onReached(); onPaired() }
-            PageLoad.Unpaired -> onReached()
+            PageLoad.Unpaired -> { onReached(); onUnpaired() }
         }
     }
 
@@ -206,6 +206,15 @@ class MainActivity : Activity() {
     // reason to hold the player again.
     private fun onPaired() {
         if (channel?.ended != false) openChannel()
+    }
+
+    // The pairing page: the host no longer takes this device as a player
+    // (the owner removed it), and answers the channel's connect with that
+    // page. The channel would retry against it for as long as the page
+    // stayed up; pairing again loads a paired page, which opens one.
+    private fun onUnpaired() {
+        channel?.stop()
+        channel = null
     }
 
     private fun openChannel() {
