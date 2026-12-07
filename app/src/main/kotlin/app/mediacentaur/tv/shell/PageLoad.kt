@@ -24,10 +24,15 @@ sealed interface PageLoad {
         /** [url] finished loading for a device whose host is [host]; [failure] is the main frame's error, if it had one. */
         fun of(url: String, failure: String?, host: String): PageLoad {
             if (failure != null) return Unreachable(failure)
-            val page = parse(url) ?: return Unpaired
-            val home = parse(host) ?: return Unpaired
-            val ofTheHost = page.scheme == home.scheme && page.authority == home.authority
-            return if (ofTheHost && page.path != "/pair") Paired else Unpaired
+            if (!ofTheHost(url, host)) return Unpaired
+            return if (parse(url)?.path != "/pair") Paired else Unpaired
+        }
+
+        /** Whether [url] is a page of the install at [host]: same scheme, address and port. */
+        fun ofTheHost(url: String, host: String): Boolean {
+            val page = parse(url) ?: return false
+            val home = parse(host) ?: return false
+            return page.scheme == home.scheme && page.authority == home.authority
         }
 
         private fun parse(url: String): URI? =

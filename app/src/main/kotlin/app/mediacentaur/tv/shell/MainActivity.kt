@@ -1,7 +1,9 @@
 package app.mediacentaur.tv.shell
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -92,7 +94,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.unreachable_change).setOnClickListener { changeAddress() }
         hostAddress = HostAddress(this)
         player = Player(this, findViewById<SurfaceView>(R.id.player_surface), onViewingChanged = ::onViewingChanged)
-        shell = Shell(webView, onPage = ::onPage, onLeave = ::finish)
+        shell = Shell(webView, onPage = ::onPage, onLeave = ::finish, onExternalLink = ::openInBrowser)
         findViewById<Button>(R.id.address_button).setOnClickListener { submitAddress() }
         addressField.setOnEditorActionListener { _, _, _ -> submitAddress(); true }
         takeHostFrom(intent)
@@ -186,6 +188,16 @@ class MainActivity : Activity() {
         val url = HostAddress.normalize(addressField.text.toString()) ?: return
         hostAddress.url = url
         start()
+    }
+
+    // A device with no browser (most TVs) has nothing to open the link
+    // with: the link then does nothing.
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Log.w("external link: no app opens $url")
+        }
     }
 
     // A channel belongs to a living activity: one opened after onDestroy

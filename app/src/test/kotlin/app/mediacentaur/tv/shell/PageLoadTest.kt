@@ -43,4 +43,14 @@ class PageLoadTest {
         assertEquals(PageLoad.Unpaired, loaded("https://example.org/title/1"))
         assertEquals(PageLoad.Unpaired, loaded("http://192.168.1.5:4003/"))
     }
+
+    // What a tapped link leads to: the host's own pages stay in the app,
+    // anything else is the device's browser's.
+    @Test
+    fun aLinkIsTheHostsOnlyAtItsSchemeAddressAndPort() {
+        assertEquals(true, PageLoad.ofTheHost("http://192.168.1.5:2160/library", host))
+        assertEquals(false, PageLoad.ofTheHost("https://192.168.1.5:2160/library", host))
+        assertEquals(false, PageLoad.ofTheHost("https://example.org/title/1", host))
+        assertEquals(false, PageLoad.ofTheHost("mailto:someone@example.org", host))
+    }
 }

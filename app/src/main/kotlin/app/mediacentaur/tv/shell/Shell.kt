@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.net.http.SslError
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -40,6 +42,7 @@ class Shell(
     private val webView: WebView,
     private val onPage: (PageLoad) -> Unit,
     private val onLeave: () -> Unit,
+    private val onExternalLink: (String) -> Unit,
 ) {
     /** Why the main frame's current load failed, if it did; set between its start and its finish. */
     private var failure: String? = null
@@ -79,6 +82,29 @@ class Shell(
                 if (!request.isForMainFrame) return
                 failure = error.description.toString()
                 Log.w("page failed: ${request.url} — ${error.description}")
+            }
+
+            // The WebView cancels a load over a certificate it does not trust
+            // and reports it finished, with a blank page and no error: an
+            // address that redirects to such a site (a router's own page)
+            // left a black screen with no way back to the address.
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                failure = "certificate not trusted"
+                Log.w("page failed: ${error.url} — certificate not trusted")
+            }
+
+            // A link the user follows off the install is the device's
+            // browser's: inside the app its page has no way back (Back
+            // leaves the app from a page without the input system) and a
+            // TV's remote cannot drive it. A redirect is not a followed link.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (!request.isForMainFrame || request.isRedirect || !request.hasGesture()) return false
+                if (PageLoad.ofTheHost(url, host)) return false
+                Log.i("external link: $url")
+                onExternalLink(url)
+                return true
             }
 
             // A dead renderer must not take the app (and a viewing) down: reload the page instead.
