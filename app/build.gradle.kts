@@ -64,6 +64,8 @@ android {
         // host while the owner's release app keeps its own host and pairing.
         debug {
             applicationIdSuffix = ".debug"
+            // The host shows each player's app version; a debug build says it is one.
+            versionNameSuffix = "-debug"
             manifestPlaceholders["appLabel"] = "Media Centaur (debug)"
         }
         release {
