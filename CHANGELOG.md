@@ -4,6 +4,25 @@ User-facing release notes for the Media Centaur TV app. Each `## v<version>`
 section is the text of that release's GitHub Release page; the release
 workflow refuses a tag without one. Internal changes stay in the git history.
 
+## v0.4.5 — 2026-12-08
+
+This version needs Media Centaur 2.20.7 or newer on the computer. Update Media Centaur first: against an older version the app reports that the address isn't Media Centaur.
+
+### New
+
+- **A wrong address that reaches something else says so.** If the address you typed belongs to another device or program, such as your router, the app used to show that device's page with no way back. It now shows "This address isn't Media Centaur" with a button to change the address.
+
+### Improved
+
+- **Links to other sites open in the device's browser.** A link that leads off Media Centaur, such as one to GitHub, used to open inside the app, where Back closed the app. On a TV with no browser the link does nothing.
+
+### Fixed
+
+- **An address that leads to a site with an untrusted certificate no longer leaves a black screen.** The app shows its "Can't reach Media Centaur" screen, where you can change the address.
+- **Removing a player while its app is open stops the app's reconnecting.** The app shows the pairing page and waits there, instead of trying to connect again and again for as long as it stayed open.
+- **A subtitle line that reads as a number or as "yes" or "no" is reported as text.**
+- **Media addresses in the device's log no longer include their access token.**
+
 ## v0.4.4 — 2026-12-07
 
 ### Fixed
