@@ -34,8 +34,16 @@ import java.util.concurrent.TimeUnit
  *
  * While its socket is open the channel also carries the app's own log
  * lines to the host ([LogOutbox]), as `log-message` events.
+ *
+ * [client] is the process's own, with the WebView's cookies; a test
+ * passes one without them.
  */
-class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, String>) : WebSocketListener() {
+class Channel(
+    hostUrl: String,
+    mpv: Mpv,
+    private val declaration: Map<String, String>,
+    private val client: OkHttpClient = processClient,
+) : WebSocketListener() {
     private val url = hostUrl.replaceFirst("http", "ws").trimEnd('/') + "/players/channel"
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val ipc = Ipc(mpv, schedule = ::later)
@@ -157,7 +165,7 @@ class Channel(hostUrl: String, mpv: Mpv, private val declaration: Map<String, St
         const val LOG_PREFIX = "app"
 
         /** One client for the process: its threads and connection pool are shared by every channel. */
-        val client: OkHttpClient by lazy {
+        val processClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .cookieJar(WebViewCookieJar())
                 .readTimeout(0, TimeUnit.MILLISECONDS)

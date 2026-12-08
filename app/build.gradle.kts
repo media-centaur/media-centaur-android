@@ -74,6 +74,12 @@ android {
         }
     }
 
+    // The channel's test runs the real class against a local server; its log
+    // calls reach android.util.Log, which a JVM test has only as a stub.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -85,4 +91,5 @@ dependencies {
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.json)
+    testImplementation(libs.mockwebserver)
 }
