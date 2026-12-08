@@ -23,8 +23,8 @@ import java.util.concurrent.TimeUnit
  * carrying one IPC frame per text message each way. Reconnects with
  * backoff from 1 s to 30 s whenever it drops; the host's pings are answered
  * by OkHttp. The upgrade carries the device's declaration of itself
- * (`DeviceDeclaration`). Every frame is logged at debug level: `>>` host to mpv,
- * `<<` mpv to host.
+ * (`DeviceDeclaration`). Every frame is logged at debug level, without the
+ * tokens of its media URLs: `>>` host to mpv, `<<` mpv to host.
  *
  * A channel runs once: from [start] until [stop], or until the host
  * replaces it ([ended]). [ChannelState] decides which socket is the
@@ -111,7 +111,7 @@ class Channel(
         }
         Log.i("channel: up")
         ipc.sink = { text ->
-            Log.d("<< ${text.take(200)}")
+            Log.d("<< ${Log.withoutTokens(text.take(200))}")
             webSocket.send(text)
         }
         val send: (LogOutbox.Line) -> Boolean = { line -> webSocket.send(logMessage(line)) }
@@ -137,7 +137,7 @@ class Channel(
     }
 
     override fun onMessage(webSocket: WebSocket, text: String) {
-        Log.d(">> ${text.take(200)}")
+        Log.d(">> ${Log.withoutTokens(text.take(200))}")
         ipc.handle(text)
     }
 

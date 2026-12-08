@@ -304,6 +304,6 @@ class Player(
             level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_WARN -> AndroidLog.WARN
             else -> return
         }
-        AndroidLog.println(priority, Log.MPV_TAG, "[$prefix] ${text.trimEnd()}")
+        AndroidLog.println(priority, Log.MPV_TAG, "[$prefix] ${Log.withoutTokens(text.trimEnd())}")
     }
 }
