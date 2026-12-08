@@ -18,10 +18,11 @@ import app.mediacentaur.tv.Log
 /**
  * The WebView showing the host's UI. An unpaired device is sent by the host
  * to its pairing page; a loaded page that is not the pairing page means the
- * device's session holds a player, and a load that failed is no page:
+ * device's session holds a player, a load that failed is no page, and a
+ * page that does not declare the application's name is another server's:
  * [onPage] says which of these each finished load was ([PageLoad]), so the
- * activity can open the channel or draw its own screen for a host it
- * cannot reach. Two keys the WebView swallows reach the page as
+ * activity can open the channel or draw its own screen for an address
+ * that has no Media Centaur behind it. Two keys the WebView swallows reach the page as
  * synthetic keydowns the host's input system knows: Back as Escape (its
  * BACK action) and Menu as ContextMenu (the track menu during a viewing).
  *
@@ -75,7 +76,10 @@ class Shell(
             override fun onPageFinished(view: WebView, url: String) {
                 Log.i("page: $url")
                 CookieManager.getInstance().flush()
-                onPage(PageLoad.of(url, failure, host))
+                val failed = failure
+                view.evaluateJavascript(APPLICATION_NAME) { name ->
+                    onPage(PageLoad.of(url, failed, host, name?.removeSurrounding("\"")))
+                }
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -161,5 +165,8 @@ class Shell(
 
     private companion object {
         const val INTERFACE = "MediaCentaurTV"
+
+        /** The application name the page declares, or null; the result arrives as JSON. */
+        const val APPLICATION_NAME = "(document.querySelector('meta[name=\"application-name\"]') || {}).content || null"
     }
 }

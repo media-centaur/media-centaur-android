@@ -65,9 +65,9 @@
         android:padding="24dp">
 
         <TextView
+            android:id="@+id/unreachable_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/unreachable_title"
             android:textSize="32sp"
             android:paddingBottom="16dp" />
 
@@ -78,6 +78,7 @@
             android:textSize="18sp" />
 
         <TextView
+            android:id="@+id/unreachable_retrying"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"

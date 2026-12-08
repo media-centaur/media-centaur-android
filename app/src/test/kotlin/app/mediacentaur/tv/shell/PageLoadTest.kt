@@ -6,7 +6,8 @@ import org.junit.Test
 class PageLoadTest {
     private val host = "http://192.168.1.5:2160"
 
-    private fun loaded(url: String, failure: String? = null) = PageLoad.of(url, failure, host)
+    private fun loaded(url: String, failure: String? = null, application: String? = "Media Centaur") =
+        PageLoad.of(url, failure, host, application)
 
     @Test
     fun aLoadedPageOfTheHostIsAPairedPlayers() {
@@ -30,17 +31,27 @@ class PageLoadTest {
         )
     }
 
+    // A mistyped address can reach some other web server, a router's page
+    // or another program's: its page loads without error, and only the
+    // name the install's pages declare tells it from Media Centaur.
     @Test
-    fun anAddressThatIsNotOneIsNoPage() {
-        assertEquals(PageLoad.Unpaired, loaded("about:blank"))
-        assertEquals(PageLoad.Unpaired, loaded("not a url"))
+    fun aPageThatDoesNotDeclareMediaCentaurIsNotTheInstall() {
+        assertEquals(PageLoad.NotMediaCentaur, loaded("http://192.168.1.5:2160/", application = null))
+        assertEquals(PageLoad.NotMediaCentaur, loaded("http://192.168.1.5:2160/pair", application = "Router"))
+        assertEquals(PageLoad.NotMediaCentaur, loaded("http://192.168.1.1/login", application = null))
+        assertEquals(PageLoad.NotMediaCentaur, loaded("about:blank", application = null))
     }
 
-    // A link on a page can lead to another site inside the WebView; its
-    // pages say nothing about this device's pairing.
+    // A failed load has no page to declare anything.
     @Test
-    fun aPageOfAnotherSiteIsNotThePairedPlayers() {
-        assertEquals(PageLoad.Unpaired, loaded("https://example.org/title/1"))
+    fun aFailedLoadIsUnreachableWhateverItDeclares() {
+        assertEquals(PageLoad.Unreachable("timed out"), loaded("http://192.168.1.5:2160/", failure = "timed out", application = null))
+    }
+
+    // Another install's page, reached by a redirect, says nothing about
+    // this device's pairing with its own.
+    @Test
+    fun aPageOfAnotherInstallIsNotThePairedPlayers() {
         assertEquals(PageLoad.Unpaired, loaded("http://192.168.1.5:4003/"))
     }
 

@@ -58,7 +58,9 @@ class MainActivity : Activity() {
     private lateinit var addressScreen: View
     private lateinit var addressField: EditText
     private lateinit var unreachableScreen: View
+    private lateinit var unreachableTitle: TextView
     private lateinit var unreachableDetail: TextView
+    private lateinit var unreachableRetrying: View
     private lateinit var unreachableReason: TextView
     private val main = Handler(Looper.getMainLooper())
     private val reloadDelays = Backoff()
@@ -88,7 +90,9 @@ class MainActivity : Activity() {
         addressScreen = findViewById(R.id.address_screen)
         addressField = findViewById(R.id.address_field)
         unreachableScreen = findViewById(R.id.unreachable_screen)
+        unreachableTitle = findViewById(R.id.unreachable_title)
         unreachableDetail = findViewById(R.id.unreachable_detail)
+        unreachableRetrying = findViewById(R.id.unreachable_retrying)
         unreachableReason = findViewById(R.id.unreachable_reason)
         findViewById<Button>(R.id.unreachable_retry).setOnClickListener { reloadNow() }
         findViewById<Button>(R.id.unreachable_change).setOnClickListener { changeAddress() }
@@ -130,7 +134,8 @@ class MainActivity : Activity() {
     }
 
     // One of the three is on screen: the host-address screen, the host's
-    // page, or the screen for a host that does not answer.
+    // page, or the screen for an address with no Media Centaur behind it
+    // (nothing answers, or something else does).
     private fun show(screen: View) {
         main.removeCallbacks(reload)
         for (each in listOf(addressScreen, webView, unreachableScreen)) {
@@ -142,6 +147,7 @@ class MainActivity : Activity() {
         if (isDestroyed) return
         when (page) {
             is PageLoad.Unreachable -> onUnreachable(page.reason)
+            PageLoad.NotMediaCentaur -> onNotMediaCentaur()
             PageLoad.Paired -> { onReached(); onPaired() }
             PageLoad.Unpaired -> { onReached(); onUnpaired() }
         }
@@ -167,9 +173,28 @@ class MainActivity : Activity() {
     private fun showUnreachable(reason: String) {
         val wasShown = unreachableScreen.visibility == View.VISIBLE
         show(unreachableScreen)
+        unreachableTitle.setText(R.string.unreachable_title)
         unreachableDetail.text = getString(R.string.unreachable_detail, hostAddress.url)
+        unreachableRetrying.visibility = View.VISIBLE
         unreachableReason.text = reason
         if (!wasShown) findViewById<Button>(R.id.unreachable_retry).requestFocus()
+    }
+
+    // Something answered, and it is not Media Centaur: a mistyped address
+    // that reaches another web server showed that server's page, with no
+    // way back to the address but clearing the app's data. The same
+    // screen says so; nothing retries by itself, since the answer will
+    // not change, and the address is the first thing offered.
+    private fun onNotMediaCentaur() {
+        main.removeCallbacks(slowLoad)
+        channel?.stop()
+        channel = null
+        show(unreachableScreen)
+        unreachableTitle.setText(R.string.not_media_centaur_title)
+        unreachableDetail.text = getString(R.string.not_media_centaur_detail, hostAddress.url)
+        unreachableRetrying.visibility = View.GONE
+        unreachableReason.text = ""
+        findViewById<Button>(R.id.unreachable_change).requestFocus()
     }
 
     private fun reloadNow() {
