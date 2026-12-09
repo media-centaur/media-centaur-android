@@ -110,6 +110,10 @@ mc-tv webview                   # forward the WebView's DevTools socket to 127.0
 mc-tv -e …                      # the same against the emulator (mc-tv emulator start)
 ```
 
+After a change to the activity, the WebView shell, the channel or the
+player, run the checks in [`docs/lifecycle-checks.md`](docs/lifecycle-checks.md)
+on a device: no automated test drives a real activity through its lifecycle.
+
 ### The debug build beside the release one
 
 A debug build installs as `app.mediacentaur.tv.debug`, labelled "Media
